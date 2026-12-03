@@ -684,30 +684,24 @@ class MainActivity : Activity(), WebOsClient.Listener {
 
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(4)) }
 
-        val pad = TextView(this).apply {
-            text = "Basılı tut + telefonu oynat → imleç\nKısa dokun → tıkla"
-            gravity = Gravity.CENTER; setTextColor(C_TXT); textSize = 16f
-            background = bg(C_BTN, 22f)
+        // AÇ/KAPA tuşu: açıkken telefonu oynatınca imleç hareket eder
+        lateinit var toggle: Button
+        fun paint() {
+            toggle.text = if (active) "✋ Hava fare: AÇIK" else "✋ Hava fare: KAPALI"
+            styleBtn(toggle, if (active) Color.parseColor("#16A34A") else C_BTN2, 18f)
         }
-        var downT = 0L
-        pad.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downT = System.currentTimeMillis(); active = true; accX = 0f; accY = 0f; sy = 0f; sp = 0f
-                    v.background = bg(C_BTN2, 22f)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    active = false
-                    v.background = bg(C_BTN, 22f)
-                    if (e.actionMasked == MotionEvent.ACTION_UP && System.currentTimeMillis() - downT < 230) {
-                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        client.click()
-                    }
-                }
-            }
-            true
+        toggle = btn("", C_BTN2, 17f) {
+            active = !active
+            accX = 0f; accY = 0f; sy = 0f; sp = 0f
+            paint()
         }
-        box.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)))
+        paint()
+        box.addView(toggle, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(60), m = 0))
+
+        // Büyük tıklama alanı
+        val pad = btn("TIKLA", C_BTN, 22f, 22f) { client.click() }
+        pad.typeface = Typeface.DEFAULT_BOLD
+        box.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(240)).apply { topMargin = dp(10) })
 
         box.addView(row(
             btn("↩ Geri", C_BTN2, 14f) { client.button("BACK") },

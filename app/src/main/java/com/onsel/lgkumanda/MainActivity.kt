@@ -31,8 +31,21 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.speech.RecognizerIntent
+import android.widget.CheckBox
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+private const val REQ_VOICE = 42
+private val TR = Locale("tr", "TR")
 
 class MainActivity : Activity(), WebOsClient.Listener {
 
@@ -262,6 +275,12 @@ class MainActivity : Activity(), WebOsClient.Listener {
             btn("↩  Geri", onLong = key("EXIT"), action = key("BACK")),
             btn("⌂  Ana", action = key("HOME")),
             btn("Çıkış", action = key("EXIT"))
+        ))
+
+        root.addView(row(
+            btn("🎤  Sesli komut", C_ACC, 15f) { if (need()) startVoice() },
+            btn("✋  Hava fare", C_BTN2, 15f) { if (need()) showAirMouse() },
+            height = 54
         ))
 
         // Ses / orta / kanal
@@ -515,6 +534,208 @@ class MainActivity : Activity(), WebOsClient.Listener {
             height = 46
         ))
         dialog().setView(box).setNegativeButton("Kapat", null).show()
+    }
+
+    // ---------------- sesli komut ----------------
+
+    private fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Komut söyle (örn. \"Netflix aç\", \"ses 15\")")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_VOICE)
+        } catch (e: ActivityNotFoundException) {
+            toast("Telefonda konuşma tanıma yok (Google uygulaması gerekli)")
+        }
+    }
+
+    @Deprecated("Activity API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VOICE || resultCode != RESULT_OK) return
+        val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
+        // onStart bağlantıyı yeniden kuruyor; kayıt bitene kadar bekle
+        runWhenConnected(0) { handleVoice(text) }
+    }
+
+    private fun runWhenConnected(tries: Int, job: () -> Unit) {
+        if (client.state == WebOsClient.State.CONNECTED) job()
+        else if (tries < 20) ui.postDelayed({ runWhenConnected(tries + 1, job) }, 250)
+        else toast("TV'ye bağlanılamadı")
+    }
+
+    private fun norm(s: String) = s.lowercase(TR)
+        .replace('ı', 'i').replace('ğ', 'g').replace('ü', 'u').replace('ş', 's')
+        .replace('ö', 'o').replace('ç', 'c').replace(Regex("[^a-z0-9]"), "")
+
+    private fun repeatKey(name: String, times: Int, gap: Long = 140) {
+        for (k in 0 until times) ui.postDelayed({ client.button(name) }, k * gap)
+    }
+
+    private fun handleVoice(raw: String) {
+        val t = raw.lowercase(TR).trim()
+        toast("🎤 \"$raw\"")
+        val num = Regex("\\d+").find(t)?.value?.toIntOrNull()
+        fun has(vararg w: String) = w.any { t.contains(it) }
+
+        when {
+            has("ileri sar") -> client.button("FASTFORWARD")
+            has("geri sar") -> client.button("REWIND")
+            has("ekranı kapat") -> client.screenOff()
+            t == "kapat" || (has("kapat") && has("televizyon", "tv", "kendini")) -> client.powerOff()
+            has("sessiz", "sesi kapat", "sesi kes") -> client.setMute(true)
+            has("ses") && num != null -> client.setVolume(num.coerceIn(0, 100))
+            has("sesi aç") && muted -> client.setMute(false)
+            has("sesi artır", "sesi yükselt", "sesi aç", "sesi arttır") -> repeatKey("VOLUMEUP", 5)
+            has("sesi azalt", "sesi kıs", "sesi düşür") -> repeatKey("VOLUMEDOWN", 5)
+            has("hdmi") -> client.launch("com.webos.app.hdmi" + (num ?: 1))
+            has("kanal") && num != null -> {
+                val d = num.toString()
+                d.forEachIndexed { k, c -> ui.postDelayed({ client.button(c.toString()) }, k * 180L) }
+                ui.postDelayed({ client.button("ENTER") }, d.length * 180L + 200)
+            }
+            has("kanal") && has("yukarı", "sonraki", "ileri", "artır") -> client.button("CHANNELUP")
+            has("kanal") && has("aşağı", "önceki", "azalt") -> client.button("CHANNELDOWN")
+            has("canlı tv", "canlı yayın", "televizyon izle") -> client.launch("com.webos.app.livetv")
+            has("ana ekran", "ana sayfa", "ana menü") -> client.button("HOME")
+            t == "geri" || has("geri dön", "geri git") -> client.button("BACK")
+            t == "tamam" || t == "seç" || t == "ok" -> client.button("ENTER")
+            has("duraklat", "durdur", "beklet") -> client.button("PAUSE")
+            has("oynat", "devam et", "başlat") && !has(" aç") -> client.button("PLAY")
+            has("ayarlar") -> client.button("MENU")
+            t.endsWith(" ara") -> {
+                val q = raw.trim().dropLast(4).trim()
+                client.insertText(q)
+                ui.postDelayed({ client.sendEnter() }, 400)
+            }
+            t.endsWith(" aç") || t.endsWith(" başlat") || t.endsWith(" uygulamasını aç") -> {
+                val name = norm(t.removeSuffix(" aç").removeSuffix(" başlat").removeSuffix(" uygulamasını")
+                    .removeSuffix("'yu").removeSuffix("'u").removeSuffix("'i").removeSuffix("'ı"))
+                openApp(name, raw)
+            }
+            else -> openApp(norm(t), raw, dictate = true)
+        }
+    }
+
+    /** Ada göre uygulama açar; bulamazsa (dictate ise) metni TV'ye yazar. */
+    private fun openApp(name: String, raw: String, dictate: Boolean = false) {
+        if (name.isEmpty()) return
+        client.listApps { apps ->
+            val hit = apps.firstOrNull { norm(it.second) == name }
+                ?: apps.firstOrNull { norm(it.second).startsWith(name) }
+                ?: apps.firstOrNull { name.length >= 3 && (norm(it.second).contains(name) || name.contains(norm(it.second))) }
+            when {
+                hit != null -> { client.launch(hit.first); toast("${hit.second} açılıyor") }
+                dictate -> client.insertText(raw)
+                else -> toast("\"$raw\" bulunamadı")
+            }
+        }
+    }
+
+    // ---------------- hava fare (jiroskop) ----------------
+
+    private fun showAirMouse() {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        if (gyro == null) { toast("Telefonda jiroskop yok"); return }
+        val grav = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
+        val g = floatArrayOf(0f, 0f, 9.8f)
+        var active = false
+        var lastTs = 0L
+        var accX = 0f
+        var accY = 0f
+        var sens = prefs.getInt("gyro", 1600).toFloat()
+        var always = prefs.getBoolean("gyro_always", false)
+
+        val listener = object : SensorEventListener {
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+            override fun onSensorChanged(e: SensorEvent) {
+                if (e.sensor.type != Sensor.TYPE_GYROSCOPE) {
+                    // basit alçak geçiren filtre
+                    for (k in 0..2) g[k] = g[k] * 0.8f + e.values[k] * 0.2f
+                    return
+                }
+                val ts = e.timestamp
+                val dt = if (lastTs == 0L) 0f else (ts - lastTs) / 1e9f
+                lastTs = ts
+                if (!(active || always) || dt <= 0f || dt > 0.1f) return
+                val gn = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).coerceAtLeast(0.1f)
+                // Telefon nasıl tutulursa tutulsun: dünya dikey eksenine göre dönüş = sağ/sol
+                var yaw = (e.values[0] * g[0] + e.values[1] * g[1] + e.values[2] * g[2]) / gn
+                var pitch = e.values[0]
+                if (abs(yaw) < 0.015f) yaw = 0f
+                if (abs(pitch) < 0.015f) pitch = 0f
+                accX += -yaw * dt * sens
+                accY += -pitch * dt * sens
+                val ix = accX.toInt(); val iy = accY.toInt()
+                if (ix != 0 || iy != 0) {
+                    client.move(ix, iy)
+                    accX -= ix; accY -= iy
+                }
+            }
+        }
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(4)) }
+
+        val pad = TextView(this).apply {
+            text = "Basılı tut + telefonu oynat → imleç\nKısa dokun → tıkla"
+            gravity = Gravity.CENTER; setTextColor(C_TXT); textSize = 16f
+            background = bg(C_BTN, 22f)
+        }
+        var downT = 0L
+        pad.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downT = System.currentTimeMillis(); active = true; accX = 0f; accY = 0f
+                    v.background = bg(C_BTN2, 22f)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    active = false
+                    v.background = bg(C_BTN, 22f)
+                    if (e.actionMasked == MotionEvent.ACTION_UP && System.currentTimeMillis() - downT < 230) {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        client.click()
+                    }
+                }
+            }
+            true
+        }
+        box.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)))
+
+        box.addView(row(
+            btn("↩ Geri", C_BTN2, 14f) { client.button("BACK") },
+            btn("⌂ Ana", C_BTN2, 14f) { client.button("HOME") },
+            btn("🎤", C_ACC, 16f) { startVoice() },
+            height = 48
+        ))
+
+        val always0 = CheckBox(this).apply {
+            text = "Basılı tutmadan da hareket etsin"; setTextColor(C_DIM); isChecked = always
+            setOnCheckedChangeListener { _, c -> always = c; prefs.edit().putBoolean("gyro_always", c).apply() }
+        }
+        box.addView(always0)
+        box.addView(TextView(this).apply { text = "Hassasiyet"; setTextColor(C_DIM); textSize = 13f; setPadding(dp(4), dp(6), 0, 0) })
+        box.addView(SeekBar(this).apply {
+            max = 3500; progress = sens.toInt() - 500
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    sens = (p + 500).toFloat(); prefs.edit().putInt("gyro", p + 500).apply()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
+
+        val d = dialog().setView(box).setNegativeButton("Kapat", null).create()
+        d.setOnDismissListener { sm.unregisterListener(listener) }
+        sm.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_GAME)
+        if (grav != null) sm.registerListener(listener, grav, SensorManager.SENSOR_DELAY_GAME)
+        d.show()
     }
 
     // ---------------- touchpad ----------------

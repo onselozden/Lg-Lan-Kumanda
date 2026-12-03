@@ -10,6 +10,8 @@ LG webOS TV'ler için Wi‑Fi üzerinden çalışan Android kumanda uygulaması.
 - Yön tuşları + OK (basılı tutunca tekrarlar)
 - Ses / Kanal (basılı tutunca tekrarlar), ses çubuğu, sessiz
 - Telefonun ses tuşları TV sesini kontrol eder
+- Sesli komut (Türkçe): "Netflix aç", "ses 15", "kanal 7", "HDMI 2", "sessiz", "kapat", "... ara"
+- Hava fare: jiroskopla imleç (basılı tut + oynat, dokun = tıkla)
 - Touchpad (imleç, tıklama, 2 parmak kaydırma)
 - Klavye (TV'deki arama kutusuna anında yazar)
 - Uygulama listesi, Kaynak (HDMI) seçimi, numara tuşları

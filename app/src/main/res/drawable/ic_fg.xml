@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- kumanda gövdesi -->
+    <path android:fillColor="#2A2F38"
+        android:pathData="M42,26h24a6,6 0,0 1,6 6v44a6,6 0,0 1,-6 6h-24a6,6 0,0 1,-6 -6v-44a6,6 0,0 1,6 -6z" />
+    <!-- güç -->
+    <path android:fillColor="#E6004C"
+        android:pathData="M54,30a4,4 0,1 1,0 8a4,4 0,1 1,0 -8z" />
+    <!-- yön halkası -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,44a10,10 0,1 1,0 20a10,10 0,1 1,0 -20zM54,49a5,5 0,1 0,0 10a5,5 0,1 0,0 -10z" />
+    <!-- wifi -->
+    <path android:fillColor="#E6004C"
+        android:pathData="M47,72h14v3h-14zM50,68h8v2.5h-8z" />
+</vector>

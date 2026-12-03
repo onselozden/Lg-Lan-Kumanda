@@ -20,15 +20,15 @@ jobs:
       - name: Derle
         run: gradle assembleRelease --no-daemon
       - name: APK adını düzelt
-        run: cp app/build/outputs/apk/release/app-release.apk LG-Kumanda.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Lg-Lan-Kumanda.apk
       - uses: actions/upload-artifact@v4
         with:
           name: LG-Kumanda
-          path: LG-Kumanda.apk
+          path: Lg-Lan-Kumanda.apk
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: LG Kumanda v1.0.${{ github.run_number }}
-          files: LG-Kumanda.apk
+          files: Lg-Lan-Kumanda.apk
           make_latest: true

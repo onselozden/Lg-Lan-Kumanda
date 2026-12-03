@@ -18,7 +18,7 @@ LG webOS TV'ler için Wi‑Fi üzerinden çalışan Android kumanda uygulaması.
 - Güç tuşuna uzun bas: sadece ekranı kapat
 
 ## Kurulum
-Releases bölümünden `LG-Kumanda.apk` indir ve kur.
+Releases bölümünden `Lg-Lan-Kumanda.apk` indir ve kur.
 
 ## TV ayarı (açma için)
 Ayarlar › Genel › Cihazlar/Harici cihazlar › **Mobil ile TV'yi aç** (Wi‑Fi ile aç) → Açık

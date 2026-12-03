@@ -701,7 +701,11 @@ class MainActivity : Activity(), WebOsClient.Listener {
         // Büyük tıklama alanı
         val pad = btn("TIKLA", C_BTN, 22f, 22f) { client.click() }
         pad.typeface = Typeface.DEFAULT_BOLD
-        box.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(240)).apply { topMargin = dp(10) })
+        // TIKLA + sağda tekerlek
+        val clickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        clickRow.addView(pad, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        clickRow.addView(Wheel(this), LinearLayout.LayoutParams(dp(68), ViewGroup.LayoutParams.MATCH_PARENT).apply { leftMargin = dp(10) })
+        box.addView(clickRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)).apply { topMargin = dp(10) })
 
         box.addView(row(
             btn("↩ Geri", C_BTN2, 14f) { client.button("BACK") },
@@ -742,6 +746,52 @@ class MainActivity : Activity(), WebOsClient.Listener {
             height = 48
         ))
         dialog().setView(box).setNegativeButton("Kapat", null).show()
+    }
+
+    /** Fare tekerleği: yukarı/aşağı sürükle → kaydır (her çentikte titreşim). */
+    private inner class Wheel(ctx: Context) : View(ctx) {
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3A414D"); strokeWidth = dp(2).toFloat() }
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_DIM; textSize = dp(16).toFloat(); textAlign = Paint.Align.CENTER }
+        private val notch = dp(18).toFloat()
+        private var ly = 0f
+        private var acc = 0f
+        private var offset = 0f
+
+        init { background = bg(C_BTN, 22f) }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val pad = dp(34).toFloat()
+            val x1 = width * 0.22f; val x2 = width * 0.78f
+            var y = pad + (offset % notch + notch) % notch
+            while (y < height - pad) {
+                canvas.drawLine(x1, y, x2, y, line)
+                y += notch
+            }
+            canvas.drawText("▲", width / 2f, dp(24).toFloat(), txt)
+            canvas.drawText("▼", width / 2f, height - dp(12).toFloat(), txt)
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { ly = e.y; acc = 0f; background = bg(C_BTN2, 22f) }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.y - ly
+                    ly = e.y
+                    acc += dy; offset += dy
+                    while (abs(acc) >= notch) {
+                        val up = acc < 0
+                        client.scroll(0, if (up) 1 else -1)
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        acc += if (up) notch else -notch
+                    }
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> background = bg(C_BTN, 22f)
+            }
+            return true
+        }
     }
 
     private inner class TouchPad(ctx: Context) : View(ctx) {

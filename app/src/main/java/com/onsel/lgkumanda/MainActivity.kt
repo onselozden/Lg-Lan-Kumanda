@@ -38,7 +38,6 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.speech.RecognizerIntent
-import android.widget.CheckBox
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -650,7 +649,8 @@ class MainActivity : Activity(), WebOsClient.Listener {
         var accX = 0f
         var accY = 0f
         var sens = prefs.getInt("gyro", 1600).toFloat()
-        var always = prefs.getBoolean("gyro_always", false)
+        var sy = 0f
+        var sp = 0f
 
         val listener = object : SensorEventListener {
             override fun onAccuracyChanged(s: Sensor?, a: Int) {}
@@ -663,13 +663,15 @@ class MainActivity : Activity(), WebOsClient.Listener {
                 val ts = e.timestamp
                 val dt = if (lastTs == 0L) 0f else (ts - lastTs) / 1e9f
                 lastTs = ts
-                if (!(active || always) || dt <= 0f || dt > 0.1f) return
+                if (!active || dt <= 0f || dt > 0.1f) { sy = 0f; sp = 0f; return }
                 val gn = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).coerceAtLeast(0.1f)
                 // Telefon nasıl tutulursa tutulsun: dünya dikey eksenine göre dönüş = sağ/sol
-                var yaw = (e.values[0] * g[0] + e.values[1] * g[1] + e.values[2] * g[2]) / gn
-                var pitch = e.values[0]
-                if (abs(yaw) < 0.015f) yaw = 0f
-                if (abs(pitch) < 0.015f) pitch = 0f
+                val yawRaw = (e.values[0] * g[0] + e.values[1] * g[1] + e.values[2] * g[2]) / gn
+                // titremeyi yumuşat (EMA) + ölü bölge
+                sy = sy * 0.6f + yawRaw * 0.4f
+                sp = sp * 0.6f + e.values[0] * 0.4f
+                val yaw = if (abs(sy) < 0.04f) 0f else sy
+                val pitch = if (abs(sp) < 0.04f) 0f else sp
                 accX += -yaw * dt * sens
                 accY += -pitch * dt * sens
                 val ix = accX.toInt(); val iy = accY.toInt()
@@ -691,7 +693,7 @@ class MainActivity : Activity(), WebOsClient.Listener {
         pad.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downT = System.currentTimeMillis(); active = true; accX = 0f; accY = 0f
+                    downT = System.currentTimeMillis(); active = true; accX = 0f; accY = 0f; sy = 0f; sp = 0f
                     v.background = bg(C_BTN2, 22f)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -714,11 +716,6 @@ class MainActivity : Activity(), WebOsClient.Listener {
             height = 48
         ))
 
-        val always0 = CheckBox(this).apply {
-            text = "Basılı tutmadan da hareket etsin"; setTextColor(C_DIM); isChecked = always
-            setOnCheckedChangeListener { _, c -> always = c; prefs.edit().putBoolean("gyro_always", c).apply() }
-        }
-        box.addView(always0)
         box.addView(TextView(this).apply { text = "Hassasiyet"; setTextColor(C_DIM); textSize = 13f; setPadding(dp(4), dp(6), 0, 0) })
         box.addView(SeekBar(this).apply {
             max = 3500; progress = sens.toInt() - 500

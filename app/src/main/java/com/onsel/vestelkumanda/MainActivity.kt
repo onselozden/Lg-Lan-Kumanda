@@ -42,8 +42,10 @@ object Net {
         val c = URL("http://$ip:56789/$path").openConnection() as HttpURLConnection
         c.connectTimeout = 1500; c.readTimeout = 1500
         c.requestMethod = "POST"; c.doOutput = true
-        c.setRequestProperty("Content-Type", "text/plain; charset=ISO-8859-1")
-        c.outputStream.use { it.write("<?xml version=\"1.0\" ?><remote><key code=\"$code\"/></remote>".toByteArray()) }
+        c.setRequestProperty("Content-Type", "application/xml")
+        c.setRequestProperty("Connection", "close")
+        // TV tırnaklı kodu reddediyor: tırnaksız gönder
+        c.outputStream.use { it.write("<remote><key code=$code /></remote>".toByteArray()) }
         val ok = c.responseCode in 200..299
         c.disconnect(); ok
     } catch (e: Exception) { false }
@@ -93,7 +95,7 @@ class MainActivity : Activity() {
         const val POWER = 0x0C; const val MUTE = 0x0D; const val SOURCE = 0x38
         const val VOLUP = 0x10; const val VOLDN = 0x11; const val CHUP = 0x20; const val CHDN = 0x21
         const val UP = 0x14; const val DOWN = 0x13; const val LEFT = 0x15; const val RIGHT = 0x16; const val OK = 0x35
-        const val BACK = 0x0A; const val EXIT = 0x25; const val MENU = 0x30; const val HOME = 0x2E; const val QMENU = 0x2B
+        const val BACK = 0x0A; const val EXIT = 0x25; const val MENU = 0x42; const val HOME = 0x30; const val QMENU = 0x2B
         const val INFO = 0x12; const val GUIDE = 0x2F; const val TXT = 0x3C; const val LANG = 0x0F; const val SUB = 0x1F
         const val CHLIST = 0x26; const val PREVCH = 0x22; const val USB = 0x39; const val ASPECT = 0x0B
         const val REW = 0x1B; const val PLAY = 0x19; const val PAUSE = 0x31; const val STOP = 0x18; const val FF = 0x1C; const val REC = 0x33
@@ -226,7 +228,7 @@ class MainActivity : Activity() {
 
         root.addView(row(
             btn("Kaynak", K.SOURCE, size = 13f), btn("Menü", K.MENU, size = 13f),
-            btn("Smart", K.HOME, size = 13f), btn("Q.Menü", K.QMENU, size = 13f), h = 46))
+            btn("Ana Sayfa", K.HOME, size = 13f), btn("Q.Menü", K.QMENU, size = 13f), h = 46))
 
         root.addView(buildDpad(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)).apply {
             setMargins(0, dp(8), 0, dp(4))

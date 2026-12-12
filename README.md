@@ -1,3 +1,3 @@
-# Vestel Kumanda (IR)
+# Vestel Kumanda (LAN)
 
-Telefonun kızılötesi (IR) vericisiyle Vestel / Vestel tabanlı TV kumandası (RC5).
+Vestel / Vestel tabanlı Smart TV için Wi-Fi kumanda (SmartCenter, port 56789).

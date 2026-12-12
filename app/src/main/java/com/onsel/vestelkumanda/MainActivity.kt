@@ -7,7 +7,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.hardware.ConsumerIrManager
+import android.net.wifi.WifiManager
+import android.text.InputType
+import android.widget.EditText
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,34 +33,48 @@ import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.roundToInt
 
-/** Vestel (ve Vestel tabanlı) TV'ler RC5 protokolü kullanır. */
-object Rc5 {
-    private const val HALF = 889 // µs
-    private var toggle = 0
+/** Vestel SmartCenter ağ kumandası (port 56789). Tuş kodu = 1000 + RC5 komutu. */
+object Net {
+    private val pool = Executors.newSingleThreadExecutor()
+    private val paths = listOf("apps/SmartCenter", "apps/vr/remote")
 
-    fun newPress() { toggle = toggle xor 1 }
+    fun post(ip: String, path: String, code: Int): Boolean = try {
+        val c = URL("http://$ip:56789/$path").openConnection() as HttpURLConnection
+        c.connectTimeout = 1500; c.readTimeout = 1500
+        c.requestMethod = "POST"; c.doOutput = true
+        c.setRequestProperty("Content-Type", "text/plain; charset=ISO-8859-1")
+        c.outputStream.use { it.write("<?xml version=\"1.0\" ?><remote><key code=\"$code\"/></remote>".toByteArray()) }
+        val ok = c.responseCode in 200..299
+        c.disconnect(); ok
+    } catch (e: Exception) { false }
 
-    fun pattern(address: Int, command: Int): IntArray {
-        // 14 bit: S1, S2 (komut bit6 tersi), toggle, 5 adres, 6 komut
-        val bits = ArrayList<Int>()
-        bits.add(1)
-        bits.add(if (command and 0x40 != 0) 0 else 1)
-        bits.add(toggle)
-        for (i in 4 downTo 0) bits.add((address shr i) and 1)
-        for (i in 5 downTo 0) bits.add((command shr i) and 1)
-        // Manchester: 1 = boşluk→ışık, 0 = ışık→boşluk  (true = ışık)
-        val halves = ArrayList<Boolean>()
-        for (b in bits) if (b == 1) { halves.add(false); halves.add(true) } else { halves.add(true); halves.add(false) }
-        while (halves.isNotEmpty() && !halves[0]) halves.removeAt(0)
-        while (halves.isNotEmpty() && !halves[halves.size - 1]) halves.removeAt(halves.size - 1)
-        val out = ArrayList<Int>()
-        var cur = halves[0]; var len = 0
-        for (h in halves) {
-            if (h == cur) len += HALF else { out.add(len); cur = h; len = HALF }
+    /** Arka planda gönderir; çalışan yolu hatırlar. */
+    fun send(prefs: SharedPreferences, ip: String, code: Int, done: (Boolean) -> Unit) {
+        pool.execute {
+            val saved = prefs.getString("path", null)
+            val order = if (saved != null) listOf(saved) + paths.filter { it != saved } else paths
+            var ok = false
+            for (p in order) if (post(ip, p, code)) { prefs.edit().putString("path", p).apply(); ok = true; break }
+            done(ok)
         }
-        out.add(len)
-        out.add(HALF * 2 * 40) // çerçeve arası boşluk
-        return out.toIntArray()
+    }
+
+    /** Alt ağda 56789 portu açık cihazları arar. */
+    fun scan(ctx: Context): List<String> {
+        val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        val me = wifi.connectionInfo.ipAddress
+        if (me == 0) return emptyList()
+        val base = "${me and 0xFF}.${me shr 8 and 0xFF}.${me shr 16 and 0xFF}."
+        val ex = Executors.newFixedThreadPool(64)
+        val found = Collections.synchronizedList(ArrayList<String>())
+        for (i in 1..254) ex.execute {
+            try {
+                Socket().use { it.connect(InetSocketAddress(base + i, 56789), 600); found.add(base + i) }
+            } catch (_: Exception) {}
+        }
+        ex.shutdown(); ex.awaitTermination(8, TimeUnit.SECONDS)
+        return found.sortedBy { it.substringAfterLast('.').toInt() }
     }
 }
 
@@ -65,7 +88,7 @@ class MainActivity : Activity() {
     private val C_ACC = Color.parseColor("#0A5CFF")
     private val C_PWR = Color.parseColor("#E53935")
 
-    // RC5 komutları
+    // Tuş kodları (1000 + değer)
     private object K {
         const val POWER = 0x0C; const val MUTE = 0x0D; const val SOURCE = 0x38
         const val VOLUP = 0x10; const val VOLDN = 0x11; const val CHUP = 0x20; const val CHDN = 0x21
@@ -79,33 +102,58 @@ class MainActivity : Activity() {
     }
 
     private lateinit var prefs: SharedPreferences
-    private var ir: ConsumerIrManager? = null
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var addrText: TextView
 
-    private var address: Int
-        get() = prefs.getInt("addr", 0)
-        set(v) { prefs.edit().putInt("addr", v).apply(); addrText.text = "Kod seti: ${v + 1}" }
+    private var ip: String?
+        get() = prefs.getString("ip", null)
+        set(v) { prefs.edit().putString("ip", v).remove("path").apply(); addrText.text = v ?: "TV seçilmedi" }
+    private var lastErr = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("vestel", Context.MODE_PRIVATE)
-        ir = getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
         setContentView(buildUi())
-        if (ir?.hasIrEmitter() != true) {
-            AlertDialog.Builder(this).setTitle("IR verici yok")
-                .setMessage("Bu telefonda kızılötesi (IR) verici bulunamadı.").setPositiveButton("Tamam", null).show()
+        if (ip == null) ui.postDelayed({ findTv() }, 300)
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun send(cmd: Int, newPress: Boolean = true) {
+        val h = ip ?: run { findTv(); return }
+        Net.send(prefs, h, 1000 + cmd) { ok ->
+            if (!ok) ui.post {
+                val now = System.currentTimeMillis()
+                if (now - lastErr > 3000) {
+                    lastErr = now
+                    Toast.makeText(this, "TV'ye ulaşılamadı ($h)", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
-    private fun send(cmd: Int, newPress: Boolean = true) {
-        val m = ir ?: return
-        if (newPress) Rc5.newPress()
-        try {
-            m.transmit(36000, Rc5.pattern(address, cmd))
-        } catch (e: Exception) {
-            Toast.makeText(this, "IR gönderilemedi: ${e.message}", Toast.LENGTH_SHORT).show()
+    private fun findTv() {
+        val d = AlertDialog.Builder(this).setTitle("TV aranıyor…").setMessage("Aynı Wi-Fi'deki Vestel TV aranıyor.")
+            .setCancelable(false).show()
+        Thread {
+            val list = Net.scan(this)
+            ui.post {
+                d.dismiss()
+                val items = (list + "IP'yi elle gir").toTypedArray()
+                AlertDialog.Builder(this).setTitle(if (list.isEmpty()) "TV bulunamadı" else "TV seç")
+                    .setItems(items) { _, w -> if (w < list.size) ip = list[w] else manualIp() }
+                    .setNeutralButton("Tekrar ara") { _, _ -> findTv() }
+                    .setNegativeButton("Kapat", null).show()
+            }
+        }.start()
+    }
+
+    private fun manualIp() {
+        val e = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_PHONE; hint = "192.168.1.50"; setText(ip ?: "")
         }
+        AlertDialog.Builder(this).setTitle("TV IP adresi").setView(e)
+            .setPositiveButton("Kaydet") { _, _ -> val t = e.text.toString().trim(); if (t.isNotEmpty()) ip = t }
+            .setNegativeButton("İptal", null).show()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -132,7 +180,7 @@ class MainActivity : Activity() {
         b.minWidth = 0; b.minimumWidth = 0; b.minHeight = 0; b.minimumHeight = 0
         b.background = bg(color, radius)
         if (cmd != null && repeat) {
-            val r = object : Runnable { override fun run() { send(cmd, false); ui.postDelayed(this, 114) } }
+            val r = object : Runnable { override fun run() { send(cmd, false); ui.postDelayed(this, 200) } }
             b.setOnTouchListener { v, e ->
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
@@ -168,10 +216,11 @@ class MainActivity : Activity() {
         val top = LinearLayout(this); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
         addrText = TextView(this).apply {
             setTextColor(C_DIM); textSize = 14f; setPadding(dp(8), 0, 0, 0)
-            text = "Kod seti: ${prefs.getInt("addr", 0) + 1}"
+            text = prefs.getString("ip", null) ?: "TV seçilmedi"
+            setOnClickListener { findTv() }
         }
         top.addView(addrText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(btn("Kod", null, C_BTN2, 14f) { showCodeDialog() }, lp(dp(64), dp(44)))
+        top.addView(btn("TV", null, C_BTN2, 14f) { findTv() }, lp(dp(64), dp(44)))
         top.addView(btn("⏻", K.POWER, C_PWR, 22f, 22), lp(dp(64), dp(44)))
         root.addView(top)
 
@@ -255,22 +304,5 @@ class MainActivity : Activity() {
             btn("▶", K.RIGHT, size = 22f, radius = 39, repeat = true)))
         g.addView(r(sp(), btn("▼", K.DOWN, size = 22f, radius = 39, repeat = true), sp()))
         return g
-    }
-
-    private fun showCodeDialog() {
-        val items = arrayOf(
-            "Kod seti 1 (Vestel, SEG, Regal…)",
-            "Kod seti 2 (Finlux, Telefunken…)",
-            "Kod seti 3",
-            "Kod seti 4 (Hitachi…)"
-        )
-        AlertDialog.Builder(this).setTitle("TV tepki vermiyorsa kod setini değiştir")
-            .setSingleChoiceItems(items, address) { d, which ->
-                address = which
-                send(K.MUTE)
-                Toast.makeText(this, "Sessiz tuşu gönderildi — TV tepki verdi mi?", Toast.LENGTH_SHORT).show()
-                d.dismiss()
-            }
-            .setNegativeButton("Kapat", null).show()
     }
 }

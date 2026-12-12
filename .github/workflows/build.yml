@@ -25,7 +25,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: vestel-v1.0.${{ github.run_number }}
-          name: Vestel Kumanda (IR) v1.0.${{ github.run_number }}
+          name: Vestel Kumanda (LAN) v1.0.${{ github.run_number }}
           target_commitish: vestel
           files: Vestel-Kumanda.apk
           prerelease: true

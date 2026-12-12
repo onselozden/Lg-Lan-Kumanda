@@ -4,5 +4,5 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "LG-Kumanda"
+rootProject.name = "Vestel-Kumanda"
 include(":app")

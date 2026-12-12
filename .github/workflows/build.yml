@@ -1,7 +1,7 @@
-name: APK Derle
+name: Vestel APK Derle
 on:
   push:
-    branches: [ main ]
+    branches: [ vestel ]
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,15 +20,13 @@ jobs:
       - name: Derle
         run: gradle assembleRelease --no-daemon
       - name: APK adını düzelt
-        run: cp app/build/outputs/apk/release/app-release.apk Lg-Lan-Kumanda.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LG-Kumanda
-          path: Lg-Lan-Kumanda.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Vestel-Kumanda.apk
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: LG Kumanda v1.1.${{ github.run_number }}
-          files: Lg-Lan-Kumanda.apk
-          make_latest: true
+          tag_name: vestel-v1.0.${{ github.run_number }}
+          name: Vestel Kumanda (IR) v1.0.${{ github.run_number }}
+          target_commitish: vestel
+          files: Vestel-Kumanda.apk
+          prerelease: true
+          make_latest: false

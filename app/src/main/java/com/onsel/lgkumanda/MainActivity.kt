@@ -113,6 +113,7 @@ class MainActivity : Activity(), WebOsClient.Listener {
         when (state) {
             WebOsClient.State.CONNECTED -> {
                 wakeTries = 0
+                pendingKey?.let { k -> pendingKey = null; ui.postDelayed({ client.button(k) }, 300) }
                 setStatus(Color.parseColor("#22C55E"), name)
             }
             WebOsClient.State.CONNECTING -> setStatus(Color.parseColor("#F59E0B"), "Bağlanıyor…")
@@ -227,7 +228,18 @@ class MainActivity : Activity(), WebOsClient.Listener {
         return true
     }
 
-    private fun key(name: String): () -> Unit = { if (need()) client.button(name) }
+    private var pendingKey: String? = null
+
+    private fun key(name: String): () -> Unit = {
+        if (client.state == WebOsClient.State.CONNECTED) client.button(name)
+        else if (prefs.getString("host", null) == null) need()
+        else {
+            // bağlantı kopmuşsa kendini yeniden bağlar, tuşu bağlanınca gönderir
+            pendingKey = name
+            setStatus(Color.parseColor("#F59E0B"), "Bağlanıyor…")
+            client.disconnect(); connectSaved()
+        }
+    }
 
     private fun buildUi(): View {
         val scroll = ScrollView(this)

@@ -126,6 +126,8 @@ class WebOsClient(private val listener: Listener) {
     private fun closeInput() {
         inputWs?.cancel()
         inputWs = null
+        inputOpening = false
+        pendingInput.clear()
     }
 
     private fun handle(text: String) {
@@ -200,12 +202,35 @@ class WebOsClient(private val listener: Listener) {
         }
     }
 
+    private val pendingInput = java.util.Collections.synchronizedList(ArrayList<String>())
+    @Volatile private var inputOpening = false
+
     private fun connectInput(path: String, gen: Int, allowFallback: Boolean) {
+        inputOpening = true
         inputWs = http.newWebSocket(Request.Builder().url(path).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (gen != generation) return
+                inputOpening = false
+                val list = synchronized(pendingInput) { ArrayList(pendingInput).also { pendingInput.clear() } }
+                for (t in list) webSocket.send(t)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (gen != generation) return
+                if (inputWs === webSocket) { inputWs = null; inputOpening = false }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                if (gen != generation) return
+                if (inputWs === webSocket) { inputWs = null; inputOpening = false }
+            }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (gen != generation) return
                 inputWs = null
+                inputOpening = false
                 if (allowFallback) {
+                    inputOpening = true
                     val alt = if (path.startsWith("wss://"))
                         path.replaceFirst("wss://", "ws://").replace(":3001/", ":3000/")
                     else path.replaceFirst("ws://", "wss://").replace(":3000/", ":3001/")
@@ -234,8 +259,13 @@ class WebOsClient(private val listener: Listener) {
 
     // ---- işaretçi soketi ----
     private fun input(text: String): Boolean {
-        val w = inputWs ?: return false
-        return w.send(text)
+        val w = inputWs
+        if (w != null && !inputOpening && w.send(text)) return true
+        // Soket kapanmış (ör. başka telefon bağlandı): yeniden aç, tuşu sonra gönder
+        if (state != State.CONNECTED) return false
+        if (pendingInput.size < 20) pendingInput.add(text)
+        if (!inputOpening) { inputWs = null; inputOpening = true; main.post { openInputSocket() } }
+        return true
     }
 
     fun button(name: String) {

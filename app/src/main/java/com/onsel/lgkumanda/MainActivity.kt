@@ -215,7 +215,7 @@ class MainActivity : Activity(), WebOsClient.Listener {
     private fun row(vararg views: View, height: Int = 52): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
-        for (v in views) r.addView(v, lp(0, dp(height), 1f))
+        for (v in views) r.addView(v, LinearLayout.LayoutParams(0, dp(height), 1f).apply { setMargins(dp(5), dp(4), dp(5), dp(4)) })
         return r
     }
 
@@ -247,7 +247,7 @@ class MainActivity : Activity(), WebOsClient.Listener {
         scroll.isFillViewport = true
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(12), dp(14), dp(12), dp(14))
+        root.setPadding(dp(12), dp(6), dp(12), dp(6))
         scroll.addView(root)
 
         // Üst çubuk
@@ -264,7 +264,9 @@ class MainActivity : Activity(), WebOsClient.Listener {
         }
         top.addView(statusText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(btn("TV", C_BTN2, 14f) { showTvDialog() }, lp(dp(56), dp(44)))
-        top.addView(btn("⏻", C_ACC, 22f, 22f, onLong = { if (need()) { client.screenOff(); toast("Ekran kapatıldı") } }) { power() },
+        top.addView(btn("", C_ACC, 22f, 22f, onLong = { if (need()) { client.screenOff(); toast("Ekran kapatıldı") } }) { power() }.apply {
+            foreground = this@MainActivity.getDrawable(R.drawable.ic_power); foregroundGravity = Gravity.CENTER; contentDescription = "Güç"
+        },
             lp(dp(56), dp(44)))
         root.addView(top)
 
@@ -278,8 +280,9 @@ class MainActivity : Activity(), WebOsClient.Listener {
         ))
 
         // Yön tuşları
-        root.addView(buildDpad(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(270)).apply {
-            setMargins(0, dp(10), 0, dp(6))
+        // Yükseklik: diğer satırlardan kalan boşluk; böylece her şey tek ekrana sığar
+        root.addView(buildDpad(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            setMargins(0, dp(4), 0, dp(4))
         })
 
         root.addView(row(
@@ -344,34 +347,49 @@ class MainActivity : Activity(), WebOsClient.Listener {
 
         root.addView(TextView(this).apply {
             text = "Hazırlayan: Önsel"; setTextColor(Color.parseColor("#4B515C")); textSize = 11f; gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         })
         return scroll
     }
 
     private fun buildDpad(): View {
-        val frame = FrameLayout(this)
-        val size = dp(262)
         val ring = FrameLayout(this).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C_BTN) }
         }
-        frame.addView(ring, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
 
+        val arrows = ArrayList<View>()
         fun arrow(t: String, g: Int, k: String): Button {
             val b = btn(t, Color.TRANSPARENT, 26f, 40f, repeat = true, action = key(k))
             b.setTextColor(C_TXT)
-            ring.addView(b, FrameLayout.LayoutParams(dp(84), dp(84), g))
+            ring.addView(b, FrameLayout.LayoutParams(0, 0, g))
+            arrows.add(b)
             return b
         }
         arrow("▲", Gravity.TOP or Gravity.CENTER_HORIZONTAL, "UP")
         arrow("▼", Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, "DOWN")
-        arrow("◀", Gravity.START or Gravity.CENTER_VERTICAL, "LEFT")
-        arrow("▶", Gravity.END or Gravity.CENTER_VERTICAL, "RIGHT")
+        // ◀ ▶ bazı telefonlarda emoji çıkıyor; ▲ döndürülerek kullanılıyor
+        arrow("▲", Gravity.START or Gravity.CENTER_VERTICAL, "LEFT").rotation = -90f
+        arrow("▲", Gravity.END or Gravity.CENTER_VERTICAL, "RIGHT").rotation = 90f
 
         val ok = btn("OK", C_BTN2, 18f, 60f, action = key("ENTER"))
         ok.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C_BTN2) }
         ok.typeface = Typeface.DEFAULT_BOLD
-        ring.addView(ok, FrameLayout.LayoutParams(dp(98), dp(98), Gravity.CENTER))
+        ring.addView(ok, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
+
+        // Daire, verilen alana göre 180–262dp arasında kendini ölçekler
+        val frame = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val w = MeasureSpec.getSize(widthMeasureSpec)
+                val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY)
+                    MeasureSpec.getSize(heightMeasureSpec) else dp(180)
+                val size = minOf(w, h, dp(262))
+                ring.layoutParams.apply { width = size; height = size }
+                for (a in arrows) a.layoutParams.apply { width = size * 32 / 100; height = width }
+                ok.layoutParams.apply { width = size * 37 / 100; height = width }
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+            }
+        }
+        frame.addView(ring, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
         return frame
     }
 
